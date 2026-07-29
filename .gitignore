@@ -1,0 +1,9 @@
+# Foundry build artifacts
+cache/
+out/
+
+# Dependencies (설치: forge install foundry-rs/forge-std)
+lib/
+
+# macOS
+.DS_Store

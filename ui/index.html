@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeSend — 온체인 예금주 확인</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f2f4f6;
+    --card: #ffffff;
+    --text: #191f28;
+    --sub: #6b7684;
+    --blue: #3182f6;
+    --blue-dark: #1b64da;
+    --green: #04c75a;
+    --green-bg: #e8f9ef;
+    --amber: #ff9500;
+    --amber-bg: #fff4e0;
+    --red: #f04452;
+    --red-bg: #fdecee;
+    --line: #e5e8eb;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; justify-content: center; min-height: 100vh; padding: 24px 16px;
+  }
+  .phone { width: 100%; max-width: 420px; }
+
+  /* ── 공통 헤더 ── */
+  .topbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; min-height: 36px; }
+  .back-btn {
+    border: none; background: none; font-size: 22px; cursor: pointer; color: var(--text);
+    padding: 4px 8px; border-radius: 8px; line-height: 1;
+  }
+  .back-btn:hover { background: #e5e8eb; }
+  .topbar .title { font-size: 18px; font-weight: 800; letter-spacing: -0.4px; flex: 1; }
+  .topbar .title span { color: var(--blue); }
+  .net-badge {
+    font-size: 11.5px; font-weight: 600; color: var(--blue-dark);
+    background: #e8f1fe; padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+  }
+  .screen { display: none; }
+  .screen.active { display: block; animation: fadein .18s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .card {
+    background: var(--card); border-radius: 20px; padding: 22px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 14px;
+  }
+  .card h2 { font-size: 16px; font-weight: 700; margin-bottom: 14px; letter-spacing: -0.3px; }
+
+  /* ── 홈: 계좌 목록 ── */
+  .acct-card {
+    width: 100%; text-align: left; border: none; cursor: pointer; font-family: inherit;
+    border-radius: 20px; padding: 22px; margin-bottom: 14px;
+    transition: transform .12s ease, box-shadow .12s ease; display: block;
+  }
+  .acct-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.10); }
+  .acct-card.primary {
+    background: linear-gradient(135deg, #3182f6, #1b64da); color: #fff;
+    box-shadow: 0 4px 14px rgba(49,130,246,0.3);
+  }
+  .acct-card.secondary { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+  .acct-name { font-size: 13.5px; font-weight: 700; opacity: .9; display: flex; align-items: center; gap: 6px; }
+  .acct-bal { font-size: 28px; font-weight: 800; margin: 8px 0 4px; letter-spacing: -0.5px; }
+  .acct-bal small { font-size: 15px; font-weight: 700; opacity: .85; }
+  .acct-addr { font-family: "SF Mono", Menlo, monospace; font-size: 11.5px; opacity: .75; }
+  .home-note { font-size: 12px; color: var(--sub); text-align: center; margin-top: 4px; line-height: 1.7; }
+
+  /* ── 계좌 상세 ── */
+  .detail-hero { text-align: center; padding: 28px 0 20px; }
+  .detail-hero .d-bal { font-size: 38px; font-weight: 800; letter-spacing: -1px; }
+  .detail-hero .d-bal small { font-size: 20px; font-weight: 700; color: var(--sub); }
+  .detail-hero .d-addr {
+    font-family: "SF Mono", Menlo, monospace; font-size: 12px; color: var(--sub);
+    background: #fff; display: inline-block; padding: 6px 12px; border-radius: 10px; margin-top: 10px;
+  }
+  .action-row { display: flex; gap: 10px; margin: 18px 0; }
+  .action-btn {
+    flex: 1; border: none; cursor: pointer; font-family: inherit;
+    background: #fff; border-radius: 16px; padding: 16px 8px;
+    font-size: 14px; font-weight: 700; color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05); transition: background .15s;
+  }
+  .action-btn:hover { background: #f0f6ff; }
+  .action-btn .ico { display: block; font-size: 22px; margin-bottom: 6px; }
+  .token-row { display: flex; align-items: center; gap: 12px; padding: 13px 2px; border-bottom: 1px solid var(--line); }
+  .token-row:last-child { border-bottom: none; }
+  .token-ico {
+    width: 40px; height: 40px; border-radius: 50%; background: #e8f1fe;
+    display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0;
+  }
+  .token-name { font-size: 14.5px; font-weight: 700; }
+  .token-sub { font-size: 12px; color: var(--sub); margin-top: 1px; }
+  .token-val { margin-left: auto; text-align: right; font-size: 14.5px; font-weight: 700; }
+  .token-val .tv-sub { font-size: 11.5px; color: var(--sub); font-weight: 500; margin-top: 1px; }
+  .activity-item { display: flex; align-items: center; gap: 10px; padding: 11px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .activity-item:last-child { border-bottom: none; }
+  .activity-item .a-dir { font-size: 17px; }
+  .activity-item .a-main { flex: 1; }
+  .activity-item .a-amt { font-weight: 700; }
+  .activity-item .a-sub { font-size: 11px; color: var(--sub); font-family: "SF Mono", Menlo, monospace; }
+  .activity-item a { color: var(--blue-dark); text-decoration: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+  /* ── 전송 화면 ── */
+  .contact {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 13px 14px; border: 1.5px solid var(--line); border-radius: 14px;
+    background: #fff; cursor: pointer; margin-bottom: 10px; text-align: left;
+    font-family: inherit; transition: border-color .15s, background .15s;
+  }
+  .contact:hover { background: #f7f9fc; }
+  .contact.selected { border-color: var(--blue); background: #f0f6ff; }
+  .contact .avatar {
+    width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+  .contact .avatar.green { background: var(--green-bg); }
+  .contact .avatar.amber { background: var(--amber-bg); }
+  .contact .avatar.blue { background: #e8f1fe; }
+  .contact .cname { font-size: 14.5px; font-weight: 700; }
+  .contact .caddr { font-size: 11.5px; color: var(--sub); font-family: "SF Mono", Menlo, monospace; margin-top: 2px; }
+  label { display: block; font-size: 13px; color: var(--sub); margin: 12px 0 6px; font-weight: 500; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 13px; font-size: 14px;
+    border: 1.5px solid var(--line); border-radius: 12px; outline: none;
+    font-family: "SF Mono", Menlo, monospace; transition: border-color .15s;
+  }
+  input:focus { border-color: var(--blue); }
+  .btn {
+    width: 100%; padding: 15px; font-size: 16px; font-weight: 700;
+    border: none; border-radius: 12px; cursor: pointer; margin-top: 14px;
+    background: var(--blue); color: #fff; transition: background .15s;
+    letter-spacing: -0.3px; font-family: inherit;
+  }
+  .btn:hover { background: var(--blue-dark); }
+  .btn:disabled { background: #c9d2dc; cursor: not-allowed; }
+  .btn.green { background: var(--green); }
+  .btn.green:hover { background: #03b04f; }
+
+  .result-banner { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 14px; margin-bottom: 14px; }
+  .result-banner.ok { background: var(--green-bg); }
+  .result-banner.warn { background: var(--amber-bg); }
+  .result-banner .big-icon { font-size: 28px; }
+  .result-banner .t1 { font-size: 15px; font-weight: 700; }
+  .result-banner.ok .t1 { color: #027a3a; }
+  .result-banner.warn .t1 { color: #b26a00; }
+  .result-banner .t2 { font-size: 12.5px; color: var(--sub); margin-top: 2px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: none; }
+  .row .k { font-size: 14px; color: var(--sub); }
+  .pill { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+  .pill.ok { background: var(--green-bg); color: #027a3a; }
+  .pill.warn { background: var(--amber-bg); color: #b26a00; }
+  .pill.gray { background: #f2f4f6; color: var(--sub); }
+  .hash-note {
+    margin-top: 13px; padding: 12px 14px; background: #f7f8fa; border-radius: 12px;
+    font-size: 12px; color: var(--sub); line-height: 1.6;
+  }
+  .hash-note b { color: var(--text); }
+  .hash-note code { font-family: "SF Mono", Menlo, monospace; font-size: 10.5px; word-break: break-all; color: var(--blue-dark); }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding: 4px 2px; gap: 10px; }
+  .toggle-row .tl { font-size: 14px; font-weight: 600; }
+  .toggle-row .ts { font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .switch { position: relative; width: 48px; height: 28px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #d5dae0; border-radius: 999px; cursor: pointer; transition: .2s; }
+  .slider:before {
+    content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%;
+    left: 3px; top: 3px; background: #fff; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  }
+  .switch input:checked + .slider { background: var(--blue); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .status {
+    margin-top: 14px; padding: 13px 15px; border-radius: 12px;
+    font-size: 13.5px; line-height: 1.6; display: none; word-break: break-word;
+  }
+  .status.show { display: block; }
+  .status.err { background: var(--red-bg); color: #c0392b; }
+
+  /* ── 송금 팝업 ── */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(25,31,40,0.55);
+    display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .modal {
+    background: #fff; border-radius: 24px; padding: 34px 26px 26px;
+    width: 100%; max-width: 340px; text-align: center;
+    animation: pop .22s cubic-bezier(.2,1.4,.5,1);
+  }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .spinner {
+    width: 58px; height: 58px; margin: 0 auto 18px; border-radius: 50%;
+    border: 5px solid #e8f1fe; border-top-color: var(--blue);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .modal .m-icon { font-size: 54px; margin-bottom: 12px; line-height: 1; }
+  .modal .m-title { font-size: 18px; font-weight: 800; letter-spacing: -0.4px; }
+  .modal .m-sub { font-size: 13.5px; color: var(--sub); margin-top: 8px; line-height: 1.6; word-break: break-word; }
+  .modal .m-amount { font-size: 26px; font-weight: 800; margin: 14px 0 2px; }
+  .modal .m-to { font-size: 12px; color: var(--sub); font-family: "SF Mono", Menlo, monospace; }
+  .modal .btn { margin-top: 20px; }
+  .modal .btn.outline {
+    background: #fff; color: var(--blue-dark); border: 1.5px solid var(--blue);
+  }
+  .modal .btn.outline:hover { background: #f0f6ff; }
+
+  footer { text-align: center; font-size: 12px; color: var(--sub); margin-top: 10px; line-height: 1.8; }
+  footer a { color: var(--blue-dark); text-decoration: none; font-weight: 600; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="phone">
+
+  <!-- ════════ 화면 1: 홈 (내 계좌) ════════ -->
+  <div class="screen active" id="screen-home">
+    <div class="topbar">
+      <div class="title">Safe<span>Send</span> · 내 계좌</div>
+      <div class="net-badge">● GIWA Sepolia</div>
+    </div>
+    <button class="acct-card primary" data-acct="0">
+      <div class="acct-name">💙 SafeSend 주통장 ★</div>
+      <div class="acct-bal" id="bal-0">... <small>ETH</small></div>
+      <div class="acct-addr" id="addr-0"></div>
+    </button>
+    <button class="acct-card secondary" data-acct="1">
+      <div class="acct-name">🐷 예비 통장</div>
+      <div class="acct-bal" id="bal-1">... <small>ETH</small></div>
+      <div class="acct-addr" id="addr-1"></div>
+    </button>
+    <div class="home-note">계좌를 선택하면 상세 화면으로 이동합니다<br>테스트넷 전용 데모 · 실제 가치 없음</div>
+    <footer>
+      SafeSend Contract (Verified ✓)<br>
+      <a href="https://sepolia-explorer.giwa.io/address/0x0Dc48fcA9D26566fAC32d01AA6EaA87B8B953E54" target="_blank">
+        0x0Dc4...3E54 — GIWA Explorer에서 보기
+      </a>
+    </footer>
+  </div>
+
+  <!-- ════════ 화면 2: 계좌 상세 ════════ -->
+  <div class="screen" id="screen-account">
+    <div class="topbar">
+      <button class="back-btn" data-nav="screen-home">‹</button>
+      <div class="title" id="detailName"></div>
+      <div class="net-badge">● GIWA Sepolia</div>
+    </div>
+    <div class="detail-hero">
+      <div class="d-bal" id="detailBal">... <small>ETH</small></div>
+      <div class="d-addr" id="detailAddr"></div>
+    </div>
+    <div class="action-row">
+      <button class="action-btn" id="btnGoSend"><span class="ico">📤</span>전송</button>
+      <button class="action-btn" id="btnReceive"><span class="ico">📥</span>받기</button>
+    </div>
+    <div class="card">
+      <h2>토큰</h2>
+      <div class="token-row">
+        <div class="token-ico">⟠</div>
+        <div>
+          <div class="token-name">Ethereum</div>
+          <div class="token-sub">GIWA Sepolia · 테스트넷</div>
+        </div>
+        <div class="token-val">
+          <div id="tokenBal">...</div>
+          <div class="tv-sub">₩0 (테스트용)</div>
+        </div>
+      </div>
+    </div>
+    <div class="card" id="activityCard">
+      <h2>최근 활동</h2>
+      <div id="activityList"><div style="font-size:13px;color:var(--sub)">불러오는 중...</div></div>
+    </div>
+  </div>
+
+  <!-- ════════ 화면 3: 전송 ════════ -->
+  <div class="screen" id="screen-send">
+    <div class="topbar">
+      <button class="back-btn" data-nav="screen-account">‹</button>
+      <div class="title">전송</div>
+      <div class="net-badge" id="sendFrom"></div>
+    </div>
+
+    <div class="card">
+      <h2>받는 사람</h2>
+      <div id="contactList"></div>
+      <label for="recipient">또는 주소 · 이름(up.id) 직접 입력</label>
+      <input type="text" id="recipient" placeholder="0x... 또는 이름.up.id" spellcheck="false">
+      <button class="btn" id="btnInspect">예금주 확인</button>
+      <div class="status" id="inspectStatus"></div>
+    </div>
+
+    <div class="card hidden" id="resultCard">
+      <h2>받는 분 확인</h2>
+      <div class="result-banner" id="banner">
+        <div class="big-icon" id="bannerIcon"></div>
+        <div>
+          <div class="t1" id="bannerTitle"></div>
+          <div class="t2" id="bannerSub"></div>
+        </div>
+      </div>
+      <div class="row"><span class="k">예금주 (up.id)</span><span id="vName"></span></div>
+      <div class="row"><span class="k">도장 검증 (업비트 KYC)</span><span id="vVerified"></span></div>
+      <div class="row"><span class="k">지갑 유형</span><span id="vType"></span></div>
+      <div class="row"><span class="k">송금 이력</span><span id="vFirst"></span></div>
+      <div class="hash-note">
+        <b>🔒 확인 시점 프로필 캡처됨</b><br>
+        <code id="vHash"></code><br>
+        송금 실행 시 이 지문과 실제 상태를 온체인에서 대조합니다. 그 사이 상대의
+        상태가 바뀌면 거래는 <b>자동 취소</b>됩니다.
+      </div>
+    </div>
+
+    <div class="card hidden" id="sendCard">
+      <h2>보낼 금액</h2>
+      <label for="amount">금액 (ETH)</label>
+      <input type="number" id="amount" value="0.001" step="0.001" min="0">
+      <div class="toggle-row">
+        <div>
+          <div class="tl">검증된 상대에게만 허용</div>
+          <div class="ts">켜면 도장 미검증 주소로의 송금을 컨트랙트가 차단합니다</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="requireVerified">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <button class="btn green" id="btnSend">안전 송금</button>
+    </div>
+  </div>
+
+  <!-- ════════ 송금 팝업 ════════ -->
+  <div class="overlay" id="txOverlay">
+    <div class="modal">
+      <!-- 송금 중 -->
+      <div id="mSending">
+        <div class="spinner"></div>
+        <div class="m-title">송금 중...</div>
+        <div class="m-sub" id="mSendingSub">트랜잭션 서명 후 GIWA 네트워크에 전송하고 있어요</div>
+      </div>
+      <!-- 완료 -->
+      <div id="mDone" class="hidden">
+        <div class="m-icon">✅</div>
+        <div class="m-title">송금 완료</div>
+        <div class="m-amount" id="mAmount"></div>
+        <div class="m-to" id="mTo"></div>
+        <div class="m-sub">확인하신 조건 그대로 실행되었습니다</div>
+        <button class="btn outline" id="mTxLink">트랜잭션 확인 (Explorer)</button>
+        <button class="btn" id="mClose">확인</button>
+      </div>
+      <!-- 실패/차단 -->
+      <div id="mFail" class="hidden">
+        <div class="m-icon" id="mFailIcon">🚫</div>
+        <div class="m-title" id="mFailTitle">송금 차단됨</div>
+        <div class="m-sub" id="mFailSub"></div>
+        <button class="btn" id="mFailClose">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════ 받기 팝업 ════════ -->
+  <div class="overlay" id="rcvOverlay">
+    <div class="modal">
+      <div class="m-icon">📥</div>
+      <div class="m-title">받기</div>
+      <div class="m-sub">아래 주소로 받을 수 있어요</div>
+      <div class="hash-note" style="text-align:left; margin-top:14px">
+        <code id="rcvAddr" style="font-size:12px"></code>
+      </div>
+      <button class="btn outline" id="rcvCopy">주소 복사</button>
+      <button class="btn" id="rcvClose">확인</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const CONTRACT = "0x0Dc48fcA9D26566fAC32d01AA6EaA87B8B953E54";
+const RPC = "https://sepolia-rpc.giwa.io";
+const EXPLORER = "https://sepolia-explorer.giwa.io";
+
+// ⚠️ 데모 전용: 일회용 테스트넷 지갑 키 내장 (실서비스에선 지갑 앱이 이 역할)
+const ACCOUNTS = [
+  { name: "SafeSend 주통장", emoji: "💙", key: "0x3224c9547b2847403bc42d2b6d561cc92d6762e48799bc8b0732c388cc1e4bb4" },
+  { name: "예비 통장",       emoji: "🐷", key: "0x7f8744e8b99009ea45dfa454fd9444a3d08f799531baba924124f52d36261a31" }
+];
+// 실제 업비트 도장이 살아있는 온체인 주소 (시나리오 A용)
+const VERIFIED_FRIEND = "0x0027b0882c92a1a86c5885fed632667e81e49e5f";
+// 이름 송금 데모용 테스트 계좌들 (up.id 이름 보유, 우리가 직접 등록)
+const FRIENDS = [
+  { name: "safesend_bob.up.id",   addr: "0x9e7356cda3828791288d850fCf92D465544Da139", emoji: "👨" },
+  { name: "safesend_alice.up.id", addr: "0x56aAe19188A438d657a39aC5621f76dAb793cF0F", emoji: "👩" },
+  { name: "safesend_adam.up.id",  addr: "0x0830a783629F7D068EEe721a0F519bdBc148eD67", emoji: "🧔" }
+];
+
+// Upbit Web3 Names (up.id) — UPNameRegistry on GIWA Sepolia
+const UPNAME_REGISTRY = "0x091D00004f21eb2Fc30964A8a4995692d9b49628";
+const NAME_ABI = [
+  "function hasActiveName(address owner) view returns (bool)",
+  "function ownedTokenId(address) view returns (uint256)",
+  "function getLabel(bytes32 key) view returns (string)",
+  "function ownerOf(uint256 tokenId) view returns (address)"
+];
+
+const ABI = [
+  "function inspect(address sender, address recipient) view returns (tuple(bool verified, bool isContract, bool firstTime))",
+  "function profileHash(address recipient) view returns (bytes32)",
+  "function safeTransferNative(address recipient, bytes32 expectedProfile, bool requireVerified) payable",
+  "error ProfileMismatch(bytes32 expected, bytes32 actual)",
+  "error RecipientNotVerified(address recipient)",
+  "error InvalidRecipient()",
+  "error InvalidAmount()",
+  "error NativeTransferFailed()"
+];
+
+const provider = new ethers.JsonRpcProvider(RPC);
+const iface = new ethers.Interface(ABI);
+const nameReg = new ethers.Contract(UPNAME_REGISTRY, NAME_ABI, provider);
+ACCOUNTS.forEach(a => { a.wallet = new ethers.Wallet(a.key, provider); a.addr = a.wallet.address; });
+
+// ── up.id 이름 해석 (ENS 서브도메인) ──────────────────────
+const nameCache = {};
+async function lookupUpId(addr) {           // 주소 → "name.up.id" | null
+  const k = addr.toLowerCase();
+  if (k in nameCache) return nameCache[k];
+  try {
+    if (await nameReg.hasActiveName(addr)) {
+      const tid = await nameReg.ownedTokenId(addr);
+      const label = await nameReg.getLabel(ethers.toBeHex(tid, 32));
+      nameCache[k] = label ? label + ".up.id" : null;
+    } else nameCache[k] = null;
+  } catch (e) { nameCache[k] = null; }
+  return nameCache[k];
+}
+async function resolveUpId(name) {          // "name.up.id" → 주소 | null
+  const label = name.toLowerCase().replace(/\.up\.id$/, "");
+  try {
+    const tid = ethers.keccak256(ethers.toUtf8Bytes(label));
+    const owner = await nameReg.ownerOf(tid);
+    return owner;
+  } catch (e) { return null; }
+}
+
+let currentAcct = 0;        // 선택된 내 계좌 인덱스
+let capturedHash = null;
+let capturedRecipient = null;
+
+const $ = id => document.getElementById(id);
+const short = a => a.slice(0, 6) + "..." + a.slice(-4);
+const fmt = wei => Number(ethers.formatEther(wei)).toFixed(6);
+
+function nav(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  $(id).classList.add("active");
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll(".back-btn").forEach(b => b.onclick = () => nav(b.dataset.nav));
+
+// ── 홈: 잔액 로드 ─────────────────────────────────────────
+async function refreshHome() {
+  for (let i = 0; i < ACCOUNTS.length; i++) {
+    const a = ACCOUNTS[i];
+    $("addr-" + i).textContent = a.addr;
+    provider.getBalance(a.addr).then(b => {
+      $("bal-" + i).innerHTML = fmt(b) + " <small>ETH</small>";
+    }).catch(() => { $("bal-" + i).innerHTML = "조회 실패"; });
+    lookupUpId(a.addr).then(n => {
+      if (n) $("addr-" + i).textContent = n + "  ·  " + short(a.addr);
+    });
+  }
+}
+refreshHome();
+
+document.querySelectorAll(".acct-card").forEach(btn => {
+  btn.onclick = () => { currentAcct = Number(btn.dataset.acct); openAccount(); };
+});
+
+// ── 계좌 상세 ─────────────────────────────────────────────
+async function openAccount() {
+  const a = ACCOUNTS[currentAcct];
+  $("detailName").textContent = a.emoji + " " + a.name;
+  $("detailAddr").textContent = a.addr;
+  lookupUpId(a.addr).then(n => { if (n) $("detailAddr").textContent = n + "  ·  " + short(a.addr); });
+  $("detailBal").innerHTML = "... <small>ETH</small>";
+  $("tokenBal").textContent = "...";
+  nav("screen-account");
+  provider.getBalance(a.addr).then(b => {
+    $("detailBal").innerHTML = fmt(b) + " <small>ETH</small>";
+    $("tokenBal").textContent = fmt(b) + " ETH";
+  });
+  loadActivity(a.addr);
+}
+
+async function loadActivity(addr) {
+  const list = $("activityList");
+  list.innerHTML = '<div style="font-size:13px;color:var(--sub)">불러오는 중...</div>';
+  try {
+    const r = await fetch(`${EXPLORER}/api/v2/addresses/${addr}/transactions`);
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    const items = (d.items || []).slice(0, 4);
+    if (!items.length) { list.innerHTML = '<div style="font-size:13px;color:var(--sub)">아직 거래 내역이 없어요</div>'; return; }
+    list.innerHTML = items.map(tx => {
+      const out = tx.from?.hash?.toLowerCase() === addr.toLowerCase();
+      const val = tx.value ? fmt(tx.value) : "0.0000";
+      const other = out ? (tx.to?.hash || "") : (tx.from?.hash || "");
+      return `<div class="activity-item">
+        <span class="a-dir">${out ? "📤" : "📥"}</span>
+        <div class="a-main">
+          <div class="a-amt">${out ? "-" : "+"}${val} ETH</div>
+          <div class="a-sub">${out ? "→" : "←"} ${other ? short(other) : "컨트랙트"}</div>
+        </div>
+        <a href="${EXPLORER}/tx/${tx.hash}" target="_blank">보기 →</a>
+      </div>`;
+    }).join("");
+  } catch (e) {
+    list.innerHTML = `<div style="font-size:13px;color:var(--sub)"><a href="${EXPLORER}/address/${addr}" target="_blank" style="color:var(--blue-dark);font-weight:600">Explorer에서 전체 내역 보기 →</a></div>`;
+  }
+}
+
+// ── 받기 팝업 ─────────────────────────────────────────────
+$("btnReceive").onclick = () => {
+  $("rcvAddr").textContent = ACCOUNTS[currentAcct].addr;
+  $("rcvOverlay").classList.add("show");
+};
+$("rcvClose").onclick = () => $("rcvOverlay").classList.remove("show");
+$("rcvCopy").onclick = () => {
+  navigator.clipboard.writeText(ACCOUNTS[currentAcct].addr);
+  $("rcvCopy").textContent = "복사됨 ✓";
+  setTimeout(() => $("rcvCopy").textContent = "주소 복사", 1500);
+};
+
+// ── 전송 화면 진입 ────────────────────────────────────────
+$("btnGoSend").onclick = () => {
+  const me = ACCOUNTS[currentAcct];
+  $("sendFrom").textContent = "출금: " + me.name;
+  // 연락처 = 검증된 상대 + 내 다른 계좌
+  const other = ACCOUNTS[1 - currentAcct];
+  $("contactList").innerHTML = `
+    <button class="contact" data-addr="${VERIFIED_FRIEND}">
+      <div class="avatar green">🧑</div>
+      <div>
+        <div class="cname">검증된 상대</div>
+        <div class="caddr">${short(VERIFIED_FRIEND)} · 실제 업비트 도장 보유</div>
+      </div>
+    </button>
+    ${FRIENDS.map(f => `
+    <button class="contact" data-addr="${f.addr}">
+      <div class="avatar blue">${f.emoji}</div>
+      <div>
+        <div class="cname">${f.name}</div>
+        <div class="caddr">${short(f.addr)} · Upbit Web3 Name 보유</div>
+      </div>
+    </button>`).join("")}
+    <button class="contact" data-addr="${other.addr}">
+      <div class="avatar amber">${other.emoji}</div>
+      <div>
+        <div class="cname">내 ${other.name} (미검증)</div>
+        <div class="caddr">${short(other.addr)} · 도장 없음</div>
+      </div>
+    </button>`;
+  document.querySelectorAll(".contact").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".contact").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      $("recipient").value = btn.dataset.addr;
+    };
+  });
+  // 전송 화면 초기화
+  $("recipient").value = "";
+  $("resultCard").classList.add("hidden");
+  $("sendCard").classList.add("hidden");
+  $("inspectStatus").className = "status";
+  capturedHash = null; capturedRecipient = null;
+  nav("screen-send");
+};
+
+// ── 예금주 확인 ───────────────────────────────────────────
+$("btnInspect").onclick = async () => {
+  let input = $("recipient").value.trim();
+  $("inspectStatus").className = "status";
+  $("btnInspect").disabled = true;
+  $("btnInspect").textContent = "온체인 조회 중...";
+  try {
+    let addr = input;
+    // 이름(up.id)으로 입력한 경우 → 주소로 해석 (ENS 방식)
+    if (/^[a-zA-Z0-9-]+(\.up\.id)?$/.test(input) && !/^0x/.test(input)) {
+      const resolved = await resolveUpId(input);
+      if (!resolved) throw { shortMessage: `'${input}' 이름을 찾을 수 없어요. up.id 등록 여부를 확인해 주세요.` };
+      addr = resolved;
+      $("recipient").value = addr;
+    }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(addr)) {
+      throw { shortMessage: "받는 사람을 선택하거나 주소(0x...) 또는 이름(name.up.id)을 입력해 주세요." };
+    }
+    const me = ACCOUNTS[currentAcct];
+    const c = new ethers.Contract(CONTRACT, ABI, provider);
+    const [p, hash, upName] = await Promise.all([
+      c.inspect(me.addr, addr),
+      c.profileHash(addr),
+      lookupUpId(addr)
+    ]);
+    capturedHash = hash;
+    capturedRecipient = addr;
+    renderResult(p, hash, upName);
+  } catch (e) {
+    $("inspectStatus").className = "status show err";
+    $("inspectStatus").textContent = e.shortMessage || e.message || "조회 실패";
+  } finally {
+    $("btnInspect").disabled = false;
+    $("btnInspect").textContent = "예금주 확인";
+  }
+};
+
+function renderResult(p, hash, upName) {
+  $("resultCard").classList.remove("hidden");
+  $("sendCard").classList.remove("hidden");
+  $("vName").innerHTML = upName
+    ? '<span class="pill ok">' + upName + '</span>'
+    : '<span class="pill gray">이름 미등록</span>';
+  const banner = $("banner");
+  if (p.verified) {
+    banner.className = "result-banner ok";
+    $("bannerIcon").textContent = "✅";
+    $("bannerTitle").textContent = "신원 확인된 상대입니다";
+    $("bannerSub").textContent = "업비트 KYC 도장(Dojang) 보유 — 온체인 실시간 조회됨";
+  } else {
+    banner.className = "result-banner warn";
+    $("bannerIcon").textContent = "⚠️";
+    $("bannerTitle").textContent = "신원 미확인 상대입니다";
+    $("bannerSub").textContent = "도장 없음 — 주소를 다시 한번 확인하세요";
+  }
+  $("vVerified").innerHTML = p.verified ? '<span class="pill ok">검증됨</span>' : '<span class="pill warn">미검증</span>';
+  $("vType").innerHTML = p.isContract ? '<span class="pill gray">컨트랙트 (프로그램)</span>' : '<span class="pill gray">개인 지갑 (EOA)</span>';
+  $("vFirst").innerHTML = p.firstTime ? '<span class="pill warn">처음 보내는 상대</span>' : '<span class="pill ok">보낸 적 있음</span>';
+  $("vHash").textContent = hash;
+  $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ── 송금 (팝업 플로우) ────────────────────────────────────
+function showModal(state) {
+  ["mSending", "mDone", "mFail"].forEach(id => $(id).classList.add("hidden"));
+  $(state).classList.remove("hidden");
+  $("txOverlay").classList.add("show");
+}
+function hideModal() { $("txOverlay").classList.remove("show"); }
+$("mClose").onclick = () => { hideModal(); openAccount(); refreshHome(); };
+$("mFailClose").onclick = hideModal;
+
+$("btnSend").onclick = async () => {
+  if (!capturedHash || !capturedRecipient) return;
+  const amount = $("amount").value;
+  if (!amount || Number(amount) <= 0) return;
+  const requireVerified = $("requireVerified").checked;
+  const me = ACCOUNTS[currentAcct];
+
+  showModal("mSending");
+  $("mSendingSub").textContent = "트랜잭션 서명 후 GIWA 네트워크에 전송하고 있어요";
+  try {
+    const c = new ethers.Contract(CONTRACT, ABI, me.wallet);
+    const tx = await c.safeTransferNative(
+      capturedRecipient, capturedHash, requireVerified,
+      { value: ethers.parseEther(amount) }
+    );
+    $("mSendingSub").textContent = "블록 확정을 기다리고 있어요 · " + short(tx.hash);
+    await tx.wait();
+    $("mAmount").textContent = amount + " ETH";
+    $("mTo").textContent = "→ " + short(capturedRecipient);
+    $("mTxLink").onclick = () => window.open(EXPLORER + "/tx/" + tx.hash, "_blank");
+    showModal("mDone");
+  } catch (e) {
+    const [title, sub] = decodeRevert(e);
+    $("mFailTitle").textContent = title;
+    $("mFailSub").innerHTML = sub;
+    showModal("mFail");
+  }
+};
+
+function decodeRevert(e) {
+  const data = e?.data || e?.info?.error?.data || e?.error?.data;
+  if (typeof data === "string" && data.startsWith("0x")) {
+    try {
+      const parsed = iface.parseError(data);
+      switch (parsed?.name) {
+        case "RecipientNotVerified":
+          return ["송금 차단됨", "받는 사람이 도장 미검증 상태예요.<br><b>「검증된 상대에게만 허용」</b> 정책을 컨트랙트 코드가 강제했습니다."];
+        case "ProfileMismatch":
+          return ["송금 자동 취소됨", "예금주 확인 이후 상대의 상태가 변경되었어요.<br>다시 확인을 진행해 주세요."];
+        case "InvalidAmount": return ["송금 실패", "금액이 0이에요."];
+        case "InvalidRecipient": return ["송금 실패", "받는 사람 주소가 유효하지 않아요."];
+        case "NativeTransferFailed": return ["송금 실패", "수취인이 ETH 수신을 거부했어요."];
+      }
+    } catch (_) {}
+  }
+  if (e?.code === "INSUFFICIENT_FUNDS") return ["잔액 부족", "이 계좌의 잔액이 부족해요. 다른 계좌에서 먼저 채워주세요."];
+  return ["송금 실패", (e.shortMessage || e.message || "").slice(0, 200)];
+}
+</script>
+</body>
+</html>
